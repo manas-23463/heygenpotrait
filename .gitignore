@@ -1,0 +1,185 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environment
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+.env
+
+# Flask
+instance/
+.webassets-cache
+
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Audio/Video files
+uploads/*.mp3
+uploads/*.wav
+uploads/*.m4a
+uploads/*.aac
+uploads/*.ogg
+uploads/*.mp4
+uploads/*.avi
+uploads/*.mov
+uploads/*.wmv
+uploads/*.flv
+uploads/*.webm
+uploads/*.mkv
+
+# Generated files
+generated_images/
+generated_images_ideogram/
+batch_output/
+portrait_test_output/
+social_media_content/
+
+# Transcripts and segments (keep structure, ignore content)
+transcripts/*.srt
+segments/*.json
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+*.bak
+*.swp
+*.swo
+*~
+
+# IDE files
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# OS files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Logs
+*.log
+logs/
+heygen_debug.log
+my_run.log
+
+# API keys and secrets
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Cache
+.cache/
+.pytest_cache/
+
+# Coverage reports
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+*.cover
+.hypothesis/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# pyenv
+.python-version
+
+# pipenv
+Pipfile.lock
+
+# PEP 582
+__pypackages__/
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
+
+# SageMath parsed files
+*.sage.py
+
+# Spyder project settings
+.spyderproject
+.spyproject
+
+# Rope project settings
+.ropeproject
+
+# mkdocs documentation
+/site
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Pyre type checker
+.pyre/
+
+# pytype static type analyzer
+.pytype/
+
+# Cython debug symbols
+cython_debug/
+
+# Backup files
+*.backup
+*.old
+
+# Test files
+test_*.mp4
+test_*.mp3
+test_*.srt
+test_*.json
+
+# Temporary video files
+*TEMP_MPY_wvf_snd.mp4
+*TEMP_MPY_wvf_snd.mp3
+
+# Conclusion files
+conclusionTEMP_MPY_wvf_snd.mp4
+outputtTEMP_MPY_wvf_snd.mp4
+
+# Final video files (optional - uncomment if you don't want to track generated videos)
+# final_*.mp4
+# golyanfinalvid*.mp4
+# final_with_heygen*.mp4 

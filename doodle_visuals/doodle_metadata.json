@@ -1,0 +1,32 @@
+[
+  {
+    "segment": 1,
+    "concept_summary": "When was the last time you truly felt calm at work? If it's hard to remember you're not alone, across India stress is silently piling up from early morning commutes to late night client calls",
+    "prompt": "A simple doodle-style line drawing illustrating: 'When was the last time you truly felt calm at work? If it's hard to remember you're not alone, across India stress is silently piling up from early morning commutes to late night client calls'. Minimal, whiteboard style, no color, conceptual.",
+    "svg_path": "doodle_visuals/doodle_segment_1.svg",
+    "png_path": "doodle_pngs/doodle_segment_1.png",
+    "animation_timeline": [
+      {
+        "element": "all",
+        "start": 0,
+        "end": 5
+      }
+    ],
+    "timestamp": 0
+  },
+  {
+    "segment": 2,
+    "concept_summary": "That's where this course steps in",
+    "prompt": "A simple doodle-style line drawing illustrating: 'That's where this course steps in'. Minimal, whiteboard style, no color, conceptual.",
+    "svg_path": "doodle_visuals/doodle_segment_2.svg",
+    "png_path": "doodle_pngs/doodle_segment_2.png",
+    "animation_timeline": [
+      {
+        "element": "all",
+        "start": 0,
+        "end": 5
+      }
+    ],
+    "timestamp": 45
+  }
+]
