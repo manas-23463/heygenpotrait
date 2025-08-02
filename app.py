@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, flash, send_file, redirect, jsonify
+from flask import Flask, render_template, request, flash, send_file, redirect, jsonify, url_for
 import os
 import re
 import requests
@@ -6,12 +6,15 @@ from urllib.parse import urlparse
 import whisper
 from pydub import AudioSegment
 import json
-from datetime import timedelta
+from datetime import timedelta, datetime
 from dotenv import load_dotenv
 from openai import OpenAI
 from video_generator import VideoGenerator
 import glob
 import random
+import shutil
+import boto3
+from werkzeug.utils import secure_filename
 
 # Load environment variables
 load_dotenv()
@@ -896,6 +899,47 @@ Please return the corrected SRT content with the exact same format and timing, b
         # If correction fails, return the original file path
         return srt_file_path
 
+def upload_to_s3(file_path, bucket_name=None, folder='processed/'):
+    """Upload a file to S3 and return the public URL"""
+    try:
+        # Get bucket name from environment variable
+        if bucket_name is None:
+            bucket_name = os.getenv('S3_BUCKET_NAME', 'my-video-bucket')
+        
+        # Initialize S3 client with credentials from .env file
+        s3_client = boto3.client(
+            's3',
+            aws_access_key_id=os.getenv('AWS_ACCESS_KEY_ID'),
+            aws_secret_access_key=os.getenv('AWS_SECRET_ACCESS_KEY'),
+            region_name=os.getenv('AWS_REGION', 'us-east-1')
+        )
+        
+        # Generate unique filename with timestamp
+        filename = os.path.basename(file_path)
+        name, ext = os.path.splitext(filename)
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        s3_key = f"{folder}{name}_{timestamp}{ext}"
+        
+        # Upload file to S3 without ACL (bucket should be configured for public access)
+        print(f"[S3] Uploading {file_path} to s3://{bucket_name}/{s3_key}")
+        s3_client.upload_file(
+            file_path, 
+            bucket_name, 
+            s3_key,
+            ExtraArgs={
+                'ContentType': 'video/mp4'
+            }
+        )
+        
+        # Return public URL
+        s3_url = f"https://{bucket_name}.s3.amazonaws.com/{s3_key}"
+        print(f"[S3] Upload successful: {s3_url}")
+        return s3_url
+        
+    except Exception as e:
+        print(f"[S3 ERROR] Failed to upload {file_path}: {e}")
+        raise e
+
 @app.route('/', methods=['GET', 'POST'])
 def index():
     message = ''
@@ -1563,14 +1607,25 @@ def process_and_generate_video():
         
         print(f"[COMBINED API] Video generated successfully: {output_video}")
         
+        # Step 6: Upload to S3
+        print(f"[COMBINED API] Uploading video to S3...")
+        try:
+            s3_url = upload_to_s3(output_video)
+            print(f"[COMBINED API] Video uploaded to S3: {s3_url}")
+        except Exception as e:
+            print(f"[COMBINED API] S3 upload failed: {e}")
+            s3_url = None
+        
         return jsonify({
             'success': True,
             'video_filename': os.path.basename(output_video),
-            'message': 'Complete video generated successfully'
+            'local_path': output_video,
+            's3_url': s3_url,
+            'message': 'Complete video generated and uploaded successfully'
         })
         
     except Exception as e:
-        print(f"[COMBINED API ERROR] Process failed: {e}")
+        print(f"[COMBINED API ERROR] {e}")
         return jsonify({'error': str(e)}), 500
 
 @app.route('/generate_video_api', methods=['POST'])
@@ -1739,18 +1794,29 @@ def heygen_avatar_api():
         # Generate HeyGen video with segment replacement
         replace_segments_with_heygen(source_video, heygen_segments, output_video)
         
+        print(f"[HEYGEN API] HeyGen video generated successfully: {output_video}")
+        
+        # Upload to S3
+        print(f"[HEYGEN API] Uploading HeyGen video to S3...")
+        try:
+            s3_url = upload_to_s3(output_video)
+            print(f"[HEYGEN API] HeyGen video uploaded to S3: {s3_url}")
+        except Exception as e:
+            print(f"[HEYGEN API] S3 upload failed: {e}")
+            s3_url = None
+        
         return jsonify({
             'success': True,
             'output_video': output_video,
+            'local_path': output_video,
+            's3_url': s3_url,
             'segments': heygen_segments,
-            'message': 'HeyGen avatar video generated successfully'
+            'message': 'HeyGen avatar video generated and uploaded successfully'
         })
             
     except Exception as e:
         print(f"[HEYGEN API ERROR] {e}")
         return jsonify({'error': str(e)}), 500
-
-
 
 @app.route('/download_video/<filename>')
 def download_video(filename):

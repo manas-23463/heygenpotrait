@@ -19,6 +19,52 @@ def print_flush(*args, **kwargs):
     print(*args, **kwargs)
     sys.stdout.flush()
 
+class SubtitleRenderer:
+    def __init__(self, width, height, font):
+        self.width = width
+        self.height = height
+        self.font = font
+        self.margin = 60
+
+    def update(self, img, subtitle_text):
+        # Always clear and draw only one subtitle block
+        if not subtitle_text:
+            return
+        draw = ImageDraw.Draw(img, 'RGBA')
+        line = subtitle_text.strip()
+        if not line:
+            return
+        # Truncate with ellipsis if too wide
+        max_width = self.width - 2 * self.margin
+        ellipsis = '...'
+        while True:
+            bbox = draw.textbbox((0, 0), line, font=self.font)
+            w = bbox[2] - bbox[0]
+            if w <= max_width or len(line) <= len(ellipsis):
+                break
+            line = line[:-1]
+        if w > max_width and len(line) > len(ellipsis):
+            # Add ellipsis if truncated
+            while True:
+                test_line = line[:-1] + ellipsis
+                bbox = draw.textbbox((0, 0), test_line, font=self.font)
+                w = bbox[2] - bbox[0]
+                if w <= max_width or len(test_line) <= len(ellipsis):
+                    line = test_line
+                    break
+                line = line[:-1]
+        bbox = draw.textbbox((0, 0), line, font=self.font)
+        w = bbox[2] - bbox[0]
+        h = self.font.size + 8
+        y = self.height - self.margin - h
+        x = (self.width - w) // 2 - 20
+        rect_w = w + 40
+        rect_h = h + 20
+        rect_y = y - 10
+        draw.rounded_rectangle([x, rect_y, x+rect_w, rect_y+rect_h], radius=18, fill=(255,255,255,180))
+        x_line = (self.width - w) // 2
+        draw.text((x_line, y), line, fill=(0,0,0), font=self.font)
+
 class VideoGenerator:
     def __init__(self, segments_folder, transcripts_folder, font_folder):
         self.segments_folder = segments_folder
@@ -51,6 +97,7 @@ class VideoGenerator:
             self.subtitle_font = ImageFont.load_default()
             self.body_font = ImageFont.load_default()
             self.subtitle_overlay_font = ImageFont.load_default()
+        self.subtitle_renderer = SubtitleRenderer(self.width, self.height, self.subtitle_overlay_font)
     
     def load_segments_data(self, segments_file):
         """Load segments data from JSON file"""
@@ -150,45 +197,8 @@ class VideoGenerator:
         }
 
     def _draw_subtitle(self, img, subtitle_text):
-        if not subtitle_text:
-            return
-        draw = ImageDraw.Draw(img, 'RGBA')
-        margin = 60
-        max_width = self.width - 2 * margin
-        font = self.subtitle_overlay_font
-        # Wrap subtitle if needed
-        words = subtitle_text.split()
-        lines = []
-        current_line = ''
-        for word in words:
-            test_line = current_line + (' ' if current_line else '') + word
-            bbox = draw.textbbox((0, 0), test_line, font=font)
-            w = bbox[2] - bbox[0]
-            if w <= max_width:
-                current_line = test_line
-            else:
-                if current_line:
-                    lines.append(current_line)
-                current_line = word
-        if current_line:
-            lines.append(current_line)
-        # Draw background rectangle
-        total_height = len(lines) * (font.size + 8) - 8
-        y = self.height - margin - total_height
-        max_line_width = max(draw.textbbox((0,0), line, font=font)[2] - draw.textbbox((0,0), line, font=font)[0] for line in lines)
-        x = (self.width - max_line_width) // 2 - 20
-        rect_w = max_line_width + 40
-        rect_h = total_height + 20
-        rect_y = y - 10
-        draw.rounded_rectangle([x, rect_y, x+rect_w, rect_y+rect_h], radius=18, fill=(255,255,255,180))
-        # Draw lines on top
-        y_line = y
-        for line in lines:
-            bbox = draw.textbbox((0, 0), line, font=font)
-            w = bbox[2] - bbox[0]
-            x_line = (self.width - w) // 2
-            draw.text((x_line, y_line), line, fill=(0,0,0), font=font)
-            y_line += font.size + 8
+        # Use SubtitleRenderer to guarantee only one block is visible
+        self.subtitle_renderer.update(img, subtitle_text)
 
     def create_slide_image(self, slide_dict, current_time, segment_start_time, slide_bullet_offset=0, background_img=None, subtitle_text=None, reveal_state=None, segment_duration=None):
         """Render slide from slide_dict (JSON) according to format, with typewriter and highlight animation."""
@@ -635,19 +645,16 @@ class VideoGenerator:
             return img
     
     def create_subtitle_text(self, word_segments, current_time):
-        """Create subtitle text for current time"""
+        """Show only one sentence (subtitle block) at a time, with word-by-word reveal. Previous disappears as soon as next starts."""
         print_flush(f"[DEBUG] create_subtitle_text called with {len(word_segments)} word segments, current_time={current_time}")
         if word_segments:
             print_flush(f"[DEBUG] First word segment: {word_segments[0]}")
-        
         # Group words into sentences
         sentences = []
         current_sentence = []
         current_sentence_start = 0
-        
         for word in word_segments:
             current_sentence.append(word)
-            # Check if this word ends a sentence (simple heuristic)
             if word['text'].endswith('.') or word['text'].endswith('!') or word['text'].endswith('?'):
                 sentences.append({
                     'words': current_sentence,
@@ -656,30 +663,24 @@ class VideoGenerator:
                 })
                 current_sentence = []
                 current_sentence_start = word['end']
-        
-        # Add any remaining words as a sentence
         if current_sentence:
             sentences.append({
                 'words': current_sentence,
                 'start': current_sentence_start,
                 'end': current_sentence[-1]['end']
             })
-        
-        # Find current sentence
-        current_sentence_text = ""
+        # Find the current sentence for this time
         for sentence in sentences:
             if sentence['start'] <= current_time <= sentence['end']:
-                # Progressive reveal: show words that have been spoken
+                # Typing effect: reveal words up to current_time
                 revealed_words = []
                 for word in sentence['words']:
                     if word['end'] <= current_time:
                         revealed_words.append(word['text'])
                     else:
                         break
-                current_sentence_text = " ".join(revealed_words)
-                break
-        
-        return current_sentence_text
+                return " ".join(revealed_words)
+        return ""
     
     def generate_video(self, segments_file, word_srt_file, audio_file, output_file, show_subtitles=True, selected_background=None):
         """Generate the complete video with slides and subtitles using MoviePy, using slides.json for slide content."""
@@ -788,7 +789,23 @@ class VideoGenerator:
                 video_clips.append(clip)
                 print_flush(f"[CLIP DEBUG] Total clips so far: {len(video_clips)}")
             else:
-                print_flush(f"[ERROR] No slide JSON for segment {idx}")
+                print_flush(f"[WARNING] No slide available for segment {idx}, skipping...")
+                # Create a simple black frame for segments without slides
+                def create_black_frame(segment_start_time, segment_idx, segment_duration):
+                    def make_frame(t):
+                        # Create a black frame with subtitle only
+                        img = Image.new('RGB', (self.width, self.height), color='black')
+                        current_time = segment_start_time + t
+                        subtitle_text = self.create_subtitle_text(word_segments, current_time)
+                        if subtitle_text:
+                            self._draw_subtitle(img, subtitle_text)
+                        return np.array(img)
+                    return make_frame
+                duration = segment['end_time'] - segment['start_time']
+                make_frame = create_black_frame(segment['start_time'], idx, duration)
+                clip = VideoClip(make_frame, duration=duration)
+                video_clips.append(clip)
+                print_flush(f"[CLIP DEBUG] Created black frame clip for segment {idx}")
         print_flush("Concatenating video clips...")
         print_flush(f"[CONCAT DEBUG] Concatenating {len(video_clips)} video clips")
         for i, clip in enumerate(video_clips):
