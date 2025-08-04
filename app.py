@@ -881,7 +881,7 @@ Please return the corrected SRT content with the exact same format and timing, b
                 {"role": "system", "content": "You are a transcription correction expert. Correct SRT files by comparing with original scripts. Only output the corrected SRT content."},
                 {"role": "user", "content": prompt}
             ],
-            max_tokens=4000,
+            max_tokens=8000,
             temperature=0.1
         )
         

@@ -25,45 +25,96 @@ class SubtitleRenderer:
         self.height = height
         self.font = font
         self.margin = 60
+        self.max_lines = 2  # Maximum 2 lines for subtitles
 
     def update(self, img, subtitle_text):
         # Always clear and draw only one subtitle block
         if not subtitle_text:
             return
         draw = ImageDraw.Draw(img, 'RGBA')
-        line = subtitle_text.strip()
-        if not line:
+        text = subtitle_text.strip()
+        if not text:
             return
-        # Truncate with ellipsis if too wide
+        
+        # Safety check: limit text length to prevent overflow
+        if len(text) > 200:
+            text = text[:197] + "..."
+        
+        # Wrap text into lines with maximum 2 lines
         max_width = self.width - 2 * self.margin
-        ellipsis = '...'
-        while True:
-            bbox = draw.textbbox((0, 0), line, font=self.font)
-            w = bbox[2] - bbox[0]
-            if w <= max_width or len(line) <= len(ellipsis):
-                break
-            line = line[:-1]
-        if w > max_width and len(line) > len(ellipsis):
-            # Add ellipsis if truncated
-            while True:
-                test_line = line[:-1] + ellipsis
+        lines = self._wrap_text_to_lines(text, max_width, draw)
+        
+        # Force limit to maximum 2 lines
+        if len(lines) > self.max_lines:
+            # Keep first line, truncate second line with ellipsis
+            first_line = lines[0]
+            second_line = lines[1]
+            
+            # Truncate second line to fit
+            ellipsis = '...'
+            while len(second_line) > len(ellipsis):
+                test_line = second_line[:-1] + ellipsis
                 bbox = draw.textbbox((0, 0), test_line, font=self.font)
                 w = bbox[2] - bbox[0]
-                if w <= max_width or len(test_line) <= len(ellipsis):
-                    line = test_line
+                if w <= max_width:
+                    second_line = test_line
                     break
-                line = line[:-1]
-        bbox = draw.textbbox((0, 0), line, font=self.font)
-        w = bbox[2] - bbox[0]
-        h = self.font.size + 8
-        y = self.height - self.margin - h
-        x = (self.width - w) // 2 - 20
-        rect_w = w + 40
-        rect_h = h + 20
-        rect_y = y - 10
-        draw.rounded_rectangle([x, rect_y, x+rect_w, rect_y+rect_h], radius=18, fill=(255,255,255,180))
-        x_line = (self.width - w) // 2
-        draw.text((x_line, y), line, fill=(0,0,0), font=self.font)
+                second_line = second_line[:-1]
+            
+            lines = [first_line, second_line]
+        
+        # Calculate total height for all lines
+        line_height = self.font.size + 8
+        total_height = len(lines) * line_height
+        
+        # Position at bottom of screen
+        y_start = self.height - self.margin - total_height
+        
+        # Calculate background rectangle
+        max_line_width = 0
+        for line in lines:
+            bbox = draw.textbbox((0, 0), line, font=self.font)
+            w = bbox[2] - bbox[0]
+            max_line_width = max(max_line_width, w)
+        
+        rect_w = max_line_width + 40
+        rect_h = total_height + 20
+        rect_x = (self.width - rect_w) // 2
+        rect_y = y_start - 10
+        
+        # Draw background rectangle
+        draw.rounded_rectangle([rect_x, rect_y, rect_x+rect_w, rect_y+rect_h], radius=18, fill=(255,255,255,180))
+        
+        # Draw each line
+        for i, line in enumerate(lines):
+            bbox = draw.textbbox((0, 0), line, font=self.font)
+            w = bbox[2] - bbox[0]
+            x = (self.width - w) // 2
+            y = y_start + i * line_height
+            draw.text((x, y), line, fill=(0,0,0), font=self.font)
+    
+    def _wrap_text_to_lines(self, text, max_width, draw):
+        """Wrap text into lines that fit within max_width"""
+        words = text.split()
+        lines = []
+        current_line = ''
+        
+        for word in words:
+            test_line = current_line + (' ' if current_line else '') + word
+            bbox = draw.textbbox((0, 0), test_line, font=self.font)
+            w = bbox[2] - bbox[0]
+            
+            if w <= max_width:
+                current_line = test_line
+            else:
+                if current_line:
+                    lines.append(current_line)
+                current_line = word
+        
+        if current_line:
+            lines.append(current_line)
+        
+        return lines
 
 class VideoGenerator:
     def __init__(self, segments_folder, transcripts_folder, font_folder):
@@ -101,30 +152,43 @@ class VideoGenerator:
     
     def load_segments_data(self, segments_file):
         """Load segments data from JSON file"""
-        with open(segments_file, 'r', encoding='utf-8') as f:
-            return json.load(f)
+        try:
+            with open(segments_file, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                # Safety check: ensure segments exist
+                if 'segments' not in data or not isinstance(data['segments'], list):
+                    print_flush("[SEGMENTS ERROR] Invalid segments data format")
+                    return {'segments': []}
+                return data
+        except Exception as e:
+            print_flush(f"[SEGMENTS ERROR] Error loading segments data: {e}")
+            return {'segments': []}
     
     def load_word_segments(self, word_srt_file):
         """Load word-level timing from SRT file"""
         word_segments = []
-        with open(word_srt_file, 'r', encoding='utf-8') as f:
-            content = f.read()
-            blocks = content.strip().split('\n\n')
-            
-            for block in blocks:
-                lines = block.strip().split('\n')
-                if len(lines) >= 3:
-                    # Parse timing
-                    timing = lines[1]
-                    start_time, end_time = self.parse_srt_time(timing)
-                    
-                    # Parse text
-                    text = ' '.join(lines[2:]).strip()
-                    word_segments.append({
-                        'start': start_time,
-                        'end': end_time,
-                        'text': text
-                    })
+        try:
+            with open(word_srt_file, 'r', encoding='utf-8') as f:
+                content = f.read()
+                blocks = content.strip().split('\n\n')
+                
+                for block in blocks:
+                    lines = block.strip().split('\n')
+                    if len(lines) >= 3:
+                        # Parse timing
+                        timing = lines[1]
+                        start_time, end_time = self.parse_srt_time(timing)
+                        
+                        # Parse text
+                        text = ' '.join(lines[2:]).strip()
+                        word_segments.append({
+                            'start': start_time,
+                            'end': end_time,
+                            'text': text
+                        })
+        except Exception as e:
+            print_flush(f"[WORD SEGMENTS ERROR] Error loading word segments: {e}")
+            return []
         
         return word_segments
     
@@ -645,42 +709,61 @@ class VideoGenerator:
             return img
     
     def create_subtitle_text(self, word_segments, current_time):
-        """Show only one sentence (subtitle block) at a time, with word-by-word reveal. Previous disappears as soon as next starts."""
-        print_flush(f"[DEBUG] create_subtitle_text called with {len(word_segments)} word segments, current_time={current_time}")
-        if word_segments:
-            print_flush(f"[DEBUG] First word segment: {word_segments[0]}")
-        # Group words into sentences
-        sentences = []
-        current_sentence = []
-        current_sentence_start = 0
-        for word in word_segments:
-            current_sentence.append(word)
-            if word['text'].endswith('.') or word['text'].endswith('!') or word['text'].endswith('?'):
-                sentences.append({
-                    'words': current_sentence,
-                    'start': current_sentence_start,
-                    'end': word['end']
-                })
-                current_sentence = []
-                current_sentence_start = word['end']
-        if current_sentence:
-            sentences.append({
-                'words': current_sentence,
-                'start': current_sentence_start,
-                'end': current_sentence[-1]['end']
-            })
-        # Find the current sentence for this time
-        for sentence in sentences:
-            if sentence['start'] <= current_time <= sentence['end']:
-                # Typing effect: reveal words up to current_time
-                revealed_words = []
-                for word in sentence['words']:
-                    if word['end'] <= current_time:
-                        revealed_words.append(word['text'])
-                    else:
-                        break
-                return " ".join(revealed_words)
-        return ""
+        """Show subtitle chunks with maximum 6 words per chunk, ensuring subtitles work until the very end."""
+        if not word_segments:
+            return ""
+        
+        # Safety check: ensure word_segments is properly formatted
+        if not isinstance(word_segments, list) or len(word_segments) == 0:
+            return ""
+        
+        max_words_per_chunk = 6  # 6 words per line
+        
+        try:
+            # Find all words that have started by current_time
+            available_words = []
+            for word in word_segments:
+                if word['start'] <= current_time:
+                    available_words.append(word['text'])
+                else:
+                    break
+            
+            # If no words are available, check if we're at the end
+            if not available_words:
+                if word_segments and current_time > word_segments[-1]['end']:
+                    # We're at the end, show the last chunk
+                    available_words = [word['text'] for word in word_segments]
+                else:
+                    return ""
+            
+            # Calculate which chunk to show
+            total_available_words = len(available_words)
+            chunk_number = (total_available_words - 1) // max_words_per_chunk
+            
+            # Calculate start and end indices for this chunk
+            chunk_start_idx = chunk_number * max_words_per_chunk
+            chunk_end_idx = min(chunk_start_idx + max_words_per_chunk, total_available_words)
+            
+            # Get the words for this chunk
+            current_words = available_words[chunk_start_idx:chunk_end_idx]
+            
+            # MINIMAL FIX: If no words are showing but we're at the end, show the last chunk
+            if not current_words and word_segments and current_time > word_segments[-1]['end'] - 5:
+                # Show the last chunk when we're very close to the end
+                total_words = len(word_segments)
+                last_chunk_start = max(0, total_words - max_words_per_chunk)
+                current_words = [word_segments[i]['text'] for i in range(last_chunk_start, total_words)]
+            
+        except (IndexError, KeyError) as e:
+            print_flush(f"[SUBTITLE ERROR] Error processing word segments: {e}")
+            return ""
+        
+        # Safety check: limit the final text length
+        subtitle_text = " ".join(current_words)
+        if len(subtitle_text) > 100:  # Maximum character limit
+            subtitle_text = subtitle_text[:97] + "..."
+        
+        return subtitle_text
     
     def generate_video(self, segments_file, word_srt_file, audio_file, output_file, show_subtitles=True, selected_background=None):
         """Generate the complete video with slides and subtitles using MoviePy, using slides.json for slide content."""
@@ -735,6 +818,11 @@ class VideoGenerator:
 
         for idx, segment in enumerate(segments_data['segments']):
             print_flush(f"[DEBUG] Processing segment {idx}: {segment}")
+            # Safety check: ensure segment has required fields
+            if 'start_time' not in segment or 'end_time' not in segment:
+                print_flush(f"[SEGMENT ERROR] Segment {idx} missing required timing fields")
+                continue
+                
             if idx < len(slides):
                 slide_dict = slides[idx]
                 print_flush(f"[DEBUG] Using slide_dict: {slide_dict}")
@@ -743,7 +831,14 @@ class VideoGenerator:
                 def create_make_frame(slide_dict, segment_start_time, segment_idx, segment_duration):
                     def make_frame(t):
                         current_time = segment_start_time + t
+                        
+                        # Enhanced subtitle processing with safety checks
                         subtitle_text = self.create_subtitle_text(word_segments, current_time)
+                        
+                        # Additional safety check for subtitle length
+                        if subtitle_text and len(subtitle_text) > 150:
+                            subtitle_text = subtitle_text[:147] + "..."
+                        
                         # --- Animation logic ---
                         # Animation timing parameters
                         typewriter_speed = 30  # chars per second
@@ -766,7 +861,7 @@ class VideoGenerator:
                                 bullets_to_show.append(0)
                         # Highlight logic
                         highlight_word = None
-                        if bullets:
+                        if bullets and len(bullets) > 0:
                             last_bullet_time = (len(bullets)-1) * bullet_delay + len(bullets[-1]) / typewriter_speed
                             if time_after_title > last_bullet_time + highlight_delay:
                                 # Find highlight word (first word > 3 chars in first bullet)
