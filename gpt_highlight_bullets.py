@@ -52,7 +52,7 @@ for slide in slides:
 try:
 with open(input_path, 'w', encoding='utf-8') as f:
     json.dump(slides, f, ensure_ascii=False, indent=2)
-    print('[DEBUG] slides.json updated with highlights.')
+        print('[DEBUG] slides.json updated with highlights.')
 except Exception as e:
     print(f'Error writing {input_path}: {e}')
     sys.exit(1) 

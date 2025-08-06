@@ -24,7 +24,7 @@ def check_dependencies():
     required_scripts = [
         "generate_images_ideogram_optimized.py",
         "gpt_highlight_bullets.py",
-        "app.py"
+        "app_fastapi.py"
     ]
     
     for script in required_scripts:

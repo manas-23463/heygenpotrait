@@ -10,7 +10,7 @@ import boto3
 from typing import Optional
 
 # Import your existing transcription function
-from app import transcribe_audio
+from app_fastapi import transcribe_audio
 
 # Load Heygen API key from .env
 load_dotenv()

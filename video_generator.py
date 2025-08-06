@@ -172,7 +172,9 @@ class VideoGenerator:
                 content = f.read()
                 blocks = content.strip().split('\n\n')
                 
-                for block in blocks:
+                print_flush(f"[WORD SEGMENTS] Parsing {len(blocks)} blocks from SRT file")
+                
+                for i, block in enumerate(blocks):
                     lines = block.strip().split('\n')
                     if len(lines) >= 3:
                         # Parse timing
@@ -186,11 +188,71 @@ class VideoGenerator:
                             'end': end_time,
                             'text': text
                         })
+                        
+                        # Debug: Print every 20th block to see progression
+                        if i % 20 == 0:
+                            print_flush(f"[WORD SEGMENTS] Block {i}: '{text}' ({start_time:.2f}s - {end_time:.2f}s)")
         except Exception as e:
             print_flush(f"[WORD SEGMENTS ERROR] Error loading word segments: {e}")
             return []
         
+        print_flush(f"[WORD SEGMENTS] Loaded {len(word_segments)} word segments")
+        if word_segments:
+            print_flush(f"[WORD SEGMENTS] First word: {word_segments[0]['text']} ({word_segments[0]['start']:.2f}s)")
+            print_flush(f"[WORD SEGMENTS] Last word: {word_segments[-1]['text']} ({word_segments[-1]['end']:.2f}s)")
+            
+            # Debug: Check if there are any gaps in timing
+            for i in range(1, min(10, len(word_segments))):  # Check first 10 words
+                prev_end = word_segments[i-1]['end']
+                curr_start = word_segments[i]['start']
+                if curr_start < prev_end:
+                    print_flush(f"[WORD SEGMENTS WARN] Word {i} starts before previous word ends: {curr_start:.2f} < {prev_end:.2f}")
+            
+            # Check last few words for timing issues
+            for i in range(max(0, len(word_segments)-10), len(word_segments)-1):
+                prev_end = word_segments[i]['end']
+                curr_start = word_segments[i+1]['start']
+                if curr_start < prev_end:
+                    print_flush(f"[WORD SEGMENTS WARN] Word {i+1} starts before previous word ends: {curr_start:.2f} < {prev_end:.2f}")
+            
+            # Debug: Print word 60-65 to see what's happening around the stuck point
+            if len(word_segments) > 65:
+                print_flush(f"[WORD SEGMENTS DEBUG] Word 60: '{word_segments[59]['text']}' (start: {word_segments[59]['start']:.2f}, end: {word_segments[59]['end']:.2f})")
+                print_flush(f"[WORD SEGMENTS DEBUG] Word 61: '{word_segments[60]['text']}' (start: {word_segments[60]['start']:.2f}, end: {word_segments[60]['end']:.2f})")
+                print_flush(f"[WORD SEGMENTS DEBUG] Word 62: '{word_segments[61]['text']}' (start: {word_segments[61]['start']:.2f}, end: {word_segments[61]['end']:.2f})")
+                print_flush(f"[WORD SEGMENTS DEBUG] Word 63: '{word_segments[62]['text']}' (start: {word_segments[62]['start']:.2f}, end: {word_segments[62]['end']:.2f})")
+                print_flush(f"[WORD SEGMENTS DEBUG] Word 64: '{word_segments[63]['text']}' (start: {word_segments[63]['start']:.2f}, end: {word_segments[63]['end']:.2f})")
+                print_flush(f"[WORD SEGMENTS DEBUG] Word 65: '{word_segments[64]['text']}' (start: {word_segments[64]['start']:.2f}, end: {word_segments[64]['end']:.2f})")
+        
         return word_segments
+    
+    def validate_word_segments(self, word_segments):
+        """Validate that word segments are properly formatted and complete"""
+        if not word_segments:
+            print_flush("[VALIDATION] No word segments found")
+            return False
+        
+        print_flush(f"[VALIDATION] Validating {len(word_segments)} word segments")
+        
+        # Check for required fields
+        for i, word in enumerate(word_segments):
+            if 'start' not in word or 'end' not in word or 'text' not in word:
+                print_flush(f"[VALIDATION ERROR] Word {i} missing required fields: {word}")
+                return False
+            
+            if word['start'] > word['end']:
+                print_flush(f"[VALIDATION ERROR] Word {i} has invalid timing: start={word['start']:.2f}, end={word['end']:.2f}")
+                return False
+        
+        # Check for timing continuity
+        for i in range(1, len(word_segments)):
+            prev_end = word_segments[i-1]['end']
+            curr_start = word_segments[i]['start']
+            if curr_start < prev_end:
+                print_flush(f"[VALIDATION WARN] Word {i} starts before previous word ends: {curr_start:.2f} < {prev_end:.2f}")
+        
+        print_flush(f"[VALIDATION] Word segments validation complete. Total duration: {word_segments[-1]['end']:.2f}s")
+        return True
     
     def parse_srt_time(self, timing_str):
         """Parse SRT time format (HH:MM:SS,mmm) to seconds"""
@@ -717,26 +779,45 @@ class VideoGenerator:
         if not isinstance(word_segments, list) or len(word_segments) == 0:
             return ""
         
+        # Debug: Print word segments info for the last few seconds
+        if word_segments and current_time > word_segments[-1]['end'] - 15:
+            print_flush(f"[SUBTITLE DEBUG] Current time: {current_time:.2f}, Last word end: {word_segments[-1]['end']:.2f}")
+            print_flush(f"[SUBTITLE DEBUG] Total words: {len(word_segments)}")
+            if len(word_segments) > 5:
+                print_flush(f"[SUBTITLE DEBUG] Last 5 words: {[w['text'] for w in word_segments[-5:]]}")
+        
         max_words_per_chunk = 6  # 6 words per line
         
         try:
-            # Find all words that have started by current_time
+            # CRITICAL FIX: Find all words that have started by current_time, but don't stop at gaps
             available_words = []
-            for word in word_segments:
-                if word['start'] <= current_time:
-                    available_words.append(word['text'])
-                else:
-                    break
+            last_word_end = word_segments[-1]['end'] if word_segments else 0
             
-            # If no words are available, check if we're at the end
+            # If we're past the last word's end time, show all words
+            if current_time > last_word_end:
+                available_words = [word['text'] for word in word_segments]
+                print_flush(f"[SUBTITLE DEBUG] Past last word end time, showing all {len(available_words)} words")
+            else:
+                # Find words that have started by current_time
+                for i, word in enumerate(word_segments):
+                    if word['start'] <= current_time:
+                        available_words.append(word['text'])
+                    else:
+                        # Debug: Print why we stopped
+                        if word_segments and current_time > word_segments[-1]['end'] - 15:
+                            print_flush(f"[SUBTITLE DEBUG] Stopped at word {i}: '{word['text']}' (start: {word['start']:.2f}, current: {current_time:.2f})")
+                        break
+            
+            # If no words are available, check if we're near the end
             if not available_words:
-                if word_segments and current_time > word_segments[-1]['end']:
-                    # We're at the end, show the last chunk
+                if word_segments and current_time > last_word_end - 10:  # Within 10 seconds of the end
+                    # Show the last chunk when we're near the end
                     available_words = [word['text'] for word in word_segments]
+                    print_flush(f"[SUBTITLE DEBUG] Near end, showing all {len(available_words)} words")
                 else:
                     return ""
             
-            # Calculate which chunk to show
+            # Calculate which chunk to show (entire line removal)
             total_available_words = len(available_words)
             chunk_number = (total_available_words - 1) // max_words_per_chunk
             
@@ -747,12 +828,20 @@ class VideoGenerator:
             # Get the words for this chunk
             current_words = available_words[chunk_start_idx:chunk_end_idx]
             
-            # MINIMAL FIX: If no words are showing but we're at the end, show the last chunk
-            if not current_words and word_segments and current_time > word_segments[-1]['end'] - 5:
-                # Show the last chunk when we're very close to the end
+            # FINAL FALLBACK: If still no words but we have word segments, show the last chunk
+            if not current_words and word_segments:
                 total_words = len(word_segments)
                 last_chunk_start = max(0, total_words - max_words_per_chunk)
                 current_words = [word_segments[i]['text'] for i in range(last_chunk_start, total_words)]
+                print_flush(f"[SUBTITLE DEBUG] Final fallback: showing last {len(current_words)} words")
+            
+            # Debug: Print what words are being shown
+            if word_segments and current_time > word_segments[-1]['end'] - 15:
+                print_flush(f"[SUBTITLE DEBUG] Available words: {len(available_words)}")
+                print_flush(f"[SUBTITLE DEBUG] Chunk number: {chunk_number}")
+                print_flush(f"[SUBTITLE DEBUG] Chunk indices: {chunk_start_idx} to {chunk_end_idx}")
+                print_flush(f"[SUBTITLE DEBUG] Current words: {current_words}")
+                print_flush(f"[SUBTITLE DEBUG] Final subtitle: {' '.join(current_words)}")
             
         except (IndexError, KeyError) as e:
             print_flush(f"[SUBTITLE ERROR] Error processing word segments: {e}")
@@ -777,6 +866,15 @@ class VideoGenerator:
         print_flush("Loading segments data...")
         segments_data = self.load_segments_data(segments_file)
         word_segments = self.load_word_segments(word_srt_file)
+        
+        # Validate word segments
+        self.validate_word_segments(word_segments)
+        
+        # Debug: Print video duration vs word segments duration
+        if word_segments:
+            word_segments_duration = word_segments[-1]['end']
+            print_flush(f"[DURATION DEBUG] Word segments duration: {word_segments_duration:.2f}s")
+            print_flush(f"[DURATION DEBUG] Last word: '{word_segments[-1]['text']}' ends at {word_segments[-1]['end']:.2f}s")
         # Load slides.json
         slides_json_path = os.path.join(self.segments_folder, 'slides.json')
         with open(slides_json_path, 'r', encoding='utf-8') as f:
@@ -928,6 +1026,13 @@ class VideoGenerator:
                 last_frame = final_video.get_frame(final_video.duration - 0.1)
                 extension_clip = VideoClip(lambda t: last_frame, duration=extension_duration)
                 final_video = concatenate_videoclips([final_video, extension_clip])
+        
+        # Debug: Check if video duration exceeds word segments duration
+        if word_segments:
+            word_segments_duration = word_segments[-1]['end']
+            if audio_clip.duration > word_segments_duration:
+                print_flush(f"[DURATION WARN] Audio duration ({audio_clip.duration:.2f}s) exceeds word segments duration ({word_segments_duration:.2f}s)")
+                print_flush(f"[DURATION WARN] Video will continue beyond subtitles for {audio_clip.duration - word_segments_duration:.2f}s")
         
         final_video = final_video.set_audio(audio_clip)
         print_flush("Writing video file...")

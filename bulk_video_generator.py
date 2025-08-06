@@ -26,7 +26,7 @@ class BulkVideoGenerator:
         
         # Import app functions
         sys.path.append('.')
-        from app import (
+        from app_fastapi import (
             download_audio_file, transcribe_audio, create_srt_file, 
             create_word_srt_file, create_audio_segments, create_segments_file,
             VideoGenerator

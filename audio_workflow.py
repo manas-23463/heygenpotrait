@@ -41,7 +41,7 @@ def process_audio_file(audio_filename):
     # Generate slides.json for this audio
     try:
         sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-        from app import generate_slide_json_content
+        from app_fastapi import generate_slide_json_content
         
         with open(segments_path, 'r', encoding='utf-8') as f:
             segments_data = json.load(f)
